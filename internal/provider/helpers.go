@@ -7,6 +7,8 @@ import (
 	"os"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/didaurel/terraform-provider-nextcloud/internal/client"
@@ -54,6 +56,38 @@ func extractStringMap(ctx context.Context, m types.Map) (map[string]string, diag
 	}
 
 	return values, diags
+}
+
+// defaultsToAttribute plans a string attribute as the value of another
+// top-level string attribute (source) whenever it is omitted from the
+// configuration — e.g. a display name that defaults to the object's id,
+// which is what Nextcloud itself does. A static Default can't express "same
+// as another attribute", and Optional+Computed with no default at all would
+// silently keep a stale value forever after the attribute is removed from
+// the config (Terraform carries the prior state value forward).
+type defaultsToAttribute struct {
+	source string
+}
+
+func (m defaultsToAttribute) Description(ctx context.Context) string {
+	return fmt.Sprintf("Defaults to %s when not configured.", m.source)
+}
+
+func (m defaultsToAttribute) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (m defaultsToAttribute) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if !req.ConfigValue.IsNull() {
+		return
+	}
+
+	var source types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root(m.source), &source)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.PlanValue = source
 }
 
 // clientFromProviderData extracts the configured *client.Client from
