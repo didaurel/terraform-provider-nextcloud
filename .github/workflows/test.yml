@@ -1,0 +1,131 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+env:
+  # This provider has no cgo dependency (same reasoning as .goreleaser.yml's
+  # build.env) — disabling it avoids needing a C compiler on the runner.
+  CGO_ENABLED: 0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      - run: go build -v .
+
+  # Catches a schema Description (or example .tf) change that shipped
+  # without `go generate` (`make docs`) being re-run — a recurring miss on
+  # this author's previous provider before the same check existed there.
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+      - run: go generate ./...
+      - name: git diff
+        run: |
+          git diff --compact-summary --exit-code || \
+            (echo; echo "Docs are stale — run 'make docs' locally and commit the result."; exit 1)
+
+  # Catches a go.mod/go.sum left dirty by a dependency bump (e.g. a
+  # Dependabot gomod PR) — goreleaser's `before.hooks` runs `go mod tidy`
+  # at release time and fails the release if that changes anything, so
+  # this surfaces the same problem earlier, in CI instead of at tag time.
+  tidy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      - run: go mod tidy && git diff --exit-code go.mod go.sum
+
+  # Exercises goreleaser-action, .goreleaser.yml's syntax, and all 12
+  # OS/arch build combinations on every PR, without secrets — catches a
+  # breaking goreleaser-action/config change before a real tag does.
+  # --skip=sign,publish means it never touches GPG_PRIVATE_KEY/PASSPHRASE
+  # or the GitHub release itself, so no secrets are needed here. This does
+  # NOT cover ghaction-import-gpg (needs the real secrets), so a major bump
+  # of that action still needs a real (pre-release) tag to verify.
+  release-dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: '~> v2'
+          args: release --snapshot --clean --skip=sign,publish
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "$out"
+            echo "Not gofmt-formatted — run 'gofmt -w .' locally and commit the result."
+            exit 1
+          fi
+      - run: go vet ./...
+
+  # Only the pure unit tests run here (internal/client's httptest-based
+  # ones, and any pure-function test in internal/provider) — every TestAcc*
+  # test self-skips without TF_ACC set (no live Nextcloud instance in CI),
+  # see provider_test.go's testAccPreCheck.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      - run: go test -v -cover ./...
+
+  # Intentionally run as @latest rather than a pinned SHA/tag, unlike
+  # every other action/tool in this workflow: govulncheck's own guidance
+  # is that its vulnerability feed and its checking logic evolve together,
+  # so pinning an old binary against today's feed can under-report. It
+  # still can't modify anything in this repo (go.sum/go.mod are untouched
+  # by a vuln scan), so the usual supply-chain concern about an unpinned
+  # dependency doesn't apply the same way here.
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
