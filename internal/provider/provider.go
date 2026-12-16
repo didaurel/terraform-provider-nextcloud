@@ -178,5 +178,8 @@ func (p *NextcloudProvider) DataSources(ctx context.Context) []func() datasource
 
 // Resources returns the list of available resources
 func (p *NextcloudProvider) Resources(ctx context.Context) []func() resource.Resource {
-	return []func() resource.Resource{}
+	return []func() resource.Resource{
+		NewGroupResource,
+		NewUserResource,
+	}
 }
