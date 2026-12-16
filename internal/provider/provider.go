@@ -181,5 +181,6 @@ func (p *NextcloudProvider) Resources(ctx context.Context) []func() resource.Res
 	return []func() resource.Resource{
 		NewGroupResource,
 		NewUserResource,
+		NewGroupMembershipResource,
 	}
 }
