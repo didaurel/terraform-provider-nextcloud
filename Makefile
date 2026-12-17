@@ -24,7 +24,24 @@ test:
 #   NEXTCLOUD_ENDPOINT - root URL, e.g. https://nextcloud-test.example.com
 #   NEXTCLOUD_USERNAME - an administrator of that instance
 #   NEXTCLOUD_PASSWORD - its (app) password
+#
+# The tests drive a real CLI: terraform if installed, otherwise OpenTofu
+# (>= 1.11 either way, for write-only attributes). Without either on the
+# PATH, terraform-plugin-testing tries to DOWNLOAD Terraform instead.
+# Override with TF_ACC_TERRAFORM_PATH=/path/to/binary.
+TF_ACC_TERRAFORM_PATH ?= $(shell command -v terraform 2>/dev/null || command -v tofu 2>/dev/null)
+export TF_ACC_TERRAFORM_PATH
+# The test configs have no required_providers, so "nextcloud" resolves to
+# hashicorp/nextcloud. terraform-plugin-testing's default namespace "-"
+# (a Terraform 0.12/0.13 leftover) is rejected by OpenTofu's init:
+# 'The legacy provider namespace "-" can be used only with hostname
+# registry.opentofu.org'. Harmless for Terraform.
+TF_ACC_PROVIDER_NAMESPACE ?= hashicorp
+export TF_ACC_PROVIDER_NAMESPACE
+
 testacc:
+	@test -n "$(TF_ACC_TERRAFORM_PATH)" || { echo "Neither terraform nor tofu found on the PATH."; exit 1; }
+	@echo "Using $(TF_ACC_TERRAFORM_PATH) ($$($(TF_ACC_TERRAFORM_PATH) version | head -1))"
 	TF_ACC=1 go test -v ./... -timeout 120m
 
 fmt:
