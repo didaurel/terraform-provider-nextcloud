@@ -92,6 +92,19 @@ func TestOCSErrorWithEmptyMessage(t *testing.T) {
 	}
 }
 
+// Observed on user_oidc: meta.message is "", the text is in data.message.
+func TestOCSErrorMessageFallsBackToData(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"ocs":{"meta":{"status":"failure","statuscode":409,"message":""},"data":{"message":"Provider with the given identifier already exists"}}}`)
+	})
+	err := c.ocs(context.Background(), http.MethodPost, "/apps/user_oidc/api/v1/provider", map[string]string{}, nil)
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Message != "Provider with the given identifier already exists" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 // Observed: missing OCS-APIRequest header -> HTTP 412 with a plain JSON body
 // that is NOT an OCS envelope.
 func TestOCSNonEnvelopeError(t *testing.T) {

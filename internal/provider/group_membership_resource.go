@@ -51,7 +51,8 @@ func (r *groupMembershipResource) Metadata(ctx context.Context, req resource.Met
 
 func (r *groupMembershipResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Makes a user a member of a group. One resource per (group, user) pair; non-authoritative: other members of the group, including ones added outside Terraform or by SSO auto-provisioning, are left untouched. Requires an administrator account.",
+		Description: "Makes a user a member of a group. One resource per (group, user) pair; non-authoritative: other members of the group, including ones added outside Terraform or by SSO auto-provisioning, are left untouched. Requires an administrator account. " +
+			"With user_oidc group provisioning, only use this on groups NOT matching the provider's group_whitelist_regex (e.g. \"admin\"): on every login, user_oidc removes the user from any matching group absent from their token, so Terraform and the identity provider would keep undoing each other.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Description: "\"<group_id>/<user_id>\".",

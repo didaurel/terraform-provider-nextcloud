@@ -3,12 +3,12 @@
 page_title: "nextcloud_group_membership Resource - nextcloud"
 subcategory: ""
 description: |-
-  Makes a user a member of a group. One resource per (group, user) pair; non-authoritative: other members of the group, including ones added outside Terraform or by SSO auto-provisioning, are left untouched. Requires an administrator account.
+  Makes a user a member of a group. One resource per (group, user) pair; non-authoritative: other members of the group, including ones added outside Terraform or by SSO auto-provisioning, are left untouched. Requires an administrator account. With user_oidc group provisioning, only use this on groups NOT matching the provider's group_whitelist_regex (e.g. "admin"): on every login, user_oidc removes the user from any matching group absent from their token, so Terraform and the identity provider would keep undoing each other.
 ---
 
 # nextcloud_group_membership (Resource)
 
-Makes a user a member of a group. One resource per (group, user) pair; non-authoritative: other members of the group, including ones added outside Terraform or by SSO auto-provisioning, are left untouched. Requires an administrator account.
+Makes a user a member of a group. One resource per (group, user) pair; non-authoritative: other members of the group, including ones added outside Terraform or by SSO auto-provisioning, are left untouched. Requires an administrator account. With user_oidc group provisioning, only use this on groups NOT matching the provider's group_whitelist_regex (e.g. "admin"): on every login, user_oidc removes the user from any matching group absent from their token, so Terraform and the identity provider would keep undoing each other.
 
 ## Example Usage
 

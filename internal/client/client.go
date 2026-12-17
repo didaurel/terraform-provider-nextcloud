@@ -231,12 +231,26 @@ func (c *Client) ocs(ctx context.Context, method, path string, body, out any) er
 	// accepted too, defensively). Anything else is an error even on a 2xx.
 	meta := env.OCS.Meta
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || (meta.StatusCode != 200 && meta.StatusCode != 100) {
+		message := meta.Message
+		// Confirmed on the user_oidc app's OCS API: the real error text is
+		// in data.message while meta.message is "" (e.g. a duplicate
+		// provider -> 409, data {"message":"Provider with the given
+		// identifier already exists"}). data is [] on most core errors, in
+		// which case this decode simply fails and is ignored.
+		if message == "" {
+			var dataMsg struct {
+				Message string `json:"message"`
+			}
+			if json.Unmarshal(env.OCS.Data, &dataMsg) == nil {
+				message = dataMsg.Message
+			}
+		}
 		return &Error{
 			Method:     method,
 			Path:       path,
 			HTTPStatus: resp.StatusCode,
 			StatusCode: meta.StatusCode,
-			Message:    meta.Message,
+			Message:    message,
 		}
 	}
 
