@@ -274,6 +274,20 @@ func (c *Client) ocs(ctx context.Context, method, path string, body, out any) er
 // retried for GET, since for a POST/PUT/DELETE it doesn't rule out the
 // request having already taken effect server-side.
 func (c *Client) do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	return c.doWithTimeout(ctx, method, path, body, 0)
+}
+
+// doWithTimeout is do with a different overall timeout than the
+// HTTPClient's (0 keeps it) — for the few endpoints known to be slow by
+// design (e.g. an external storage write, which tests the storage's
+// connectivity before answering).
+func (c *Client) doWithTimeout(ctx context.Context, method, path string, body []byte, timeout time.Duration) (*http.Response, error) {
+	hc := c.HTTPClient
+	if timeout > 0 {
+		custom := *c.HTTPClient
+		custom.Timeout = timeout
+		hc = &custom
+	}
 	for attempt := 0; ; attempt++ {
 		var reqBody io.Reader
 		if body != nil {
@@ -302,7 +316,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 			req.Header.Set(key, value)
 		}
 
-		resp, err := c.HTTPClient.Do(req)
+		resp, err := hc.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("error calling %s %s: %w", method, path, err)
 		}
