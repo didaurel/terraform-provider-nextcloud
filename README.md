@@ -1,8 +1,22 @@
 # terraform-provider-nextcloud
 
-Terraform/OpenTofu provider for managing Nextcloud through its OCS API.
+Terraform/OpenTofu provider for managing Nextcloud through its APIs.
+Tested against Nextcloud 35 with both Terraform and OpenTofu (>= 1.11,
+for write-only secrets).
 
-> **Status:** early development, not yet published.
+Resources:
+
+| Resource | Manages |
+|---|---|
+| `nextcloud_user` | Local accounts (write-only password, quota, ...) |
+| `nextcloud_group` | Groups |
+| `nextcloud_group_membership` | One user in one group (non-authoritative) |
+| `nextcloud_user_oidc_provider` | OpenID Connect providers of the user_oidc app |
+| `nextcloud_user_oidc_user` | OIDC users pre-provisioned before their first login |
+| `nextcloud_external_storage` | External storage mounts (S3 incl. IRSA, local) |
+| `nextcloud_share` | User, group and public-link shares |
+
+See the [documentation on the registry](https://registry.terraform.io/providers/didaurel/nextcloud/latest/docs).
 
 ## Usage
 
