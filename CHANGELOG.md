@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 (Unreleased)
+
+FEATURES:
+
+* **New Resource:** `nextcloud_app` (install from the app store and enable, or keep disabled; `disable_on_destroy` defaults to false; group restrictions reported read-only)
+* **New Resource:** `nextcloud_app_config` (one app config value, e.g. core sharing policies; Nextcloud's value normalization isn't reported as drift)
+
 ## 0.1.0 (December 17, 2026)
 
 FEATURES:
