@@ -186,5 +186,7 @@ func (p *NextcloudProvider) Resources(ctx context.Context) []func() resource.Res
 		NewUserOIDCUserResource,
 		NewExternalStorageResource,
 		NewShareResource,
+		NewAppResource,
+		NewAppConfigResource,
 	}
 }

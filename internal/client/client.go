@@ -196,6 +196,13 @@ type ocsEnvelope struct {
 // encoded as JSON — confirmed empirically that every write endpoint used
 // so far accepts a JSON body (including the body of a DELETE).
 func (c *Client) ocs(ctx context.Context, method, path string, body, out any) error {
+	return c.ocsWithTimeout(ctx, method, path, body, out, 0)
+}
+
+// ocsWithTimeout is ocs with a different overall timeout (0 keeps the
+// client's), for calls known to be slow (e.g. installing an app from the
+// app store, which downloads it).
+func (c *Client) ocsWithTimeout(ctx context.Context, method, path string, body, out any, timeout time.Duration) error {
 	var reqBody []byte
 	if body != nil {
 		var err error
@@ -205,7 +212,7 @@ func (c *Client) ocs(ctx context.Context, method, path string, body, out any) er
 		}
 	}
 
-	resp, err := c.do(ctx, method, ocsBasePath+path, reqBody)
+	resp, err := c.doWithTimeout(ctx, method, ocsBasePath+path, reqBody, timeout)
 	if err != nil {
 		return err
 	}
