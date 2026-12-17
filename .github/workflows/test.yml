@@ -170,8 +170,11 @@ jobs:
           occ() { docker exec -u www-data "${{ job.services.nextcloud.id }}" php occ "$@"; }
           occ app:install user_oidc
           occ app:install groupfolders
+          occ app:enable files_external
+          # Nextcloud >= 28 refuses new "local" external storages without it.
+          occ config:system:set files_external_allow_create_new_local --type=boolean --value=true
           occ config:system:set auth.bruteforce.protection.enabled --type=boolean --value=false
-          occ app:list --enabled | grep -E 'user_oidc|groupfolders'
+          occ app:list --enabled | grep -E 'user_oidc|groupfolders|files_external'
       - run: make testacc
       - name: Nextcloud log on failure
         if: failure()
