@@ -101,8 +101,7 @@ jobs:
 
   # Only the pure unit tests run here (internal/client's httptest-based
   # ones, and any pure-function test in internal/provider) — every TestAcc*
-  # test self-skips without TF_ACC set (no live Nextcloud instance in CI),
-  # see provider_test.go's testAccPreCheck.
+  # test self-skips without TF_ACC set; they run in the acceptance job below.
   test:
     runs-on: ubuntu-latest
     steps:
@@ -112,6 +111,71 @@ jobs:
           go-version-file: 'go.mod'
           cache: true
       - run: go test -v -cover ./...
+
+  # Every TestAcc* test, against a throwaway Nextcloud started as a service
+  # container: SQLite, admin auto-created by the image's entrypoint on first
+  # start. No secrets involved — the admin password below only ever exists
+  # inside this job's ephemeral container, so it can be public.
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      nextcloud:
+        # Same major as the target production version. A tag rather than a
+        # digest on purpose: picking up 35.x point releases is the point.
+        image: nextcloud:35-apache
+        ports:
+          - 8080:80
+        env:
+          SQLITE_DATABASE: nextcloud
+          NEXTCLOUD_ADMIN_USER: admin
+          NEXTCLOUD_ADMIN_PASSWORD: tfacc-ci-Hq4vZ8nW2kT6
+          NEXTCLOUD_TRUSTED_DOMAINS: localhost
+    env:
+      NEXTCLOUD_ENDPOINT: http://localhost:8080
+      NEXTCLOUD_USERNAME: admin
+      NEXTCLOUD_PASSWORD: tfacc-ci-Hq4vZ8nW2kT6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      # terraform-plugin-testing drives a real terraform binary; >= 1.11 is
+      # needed for write-only attributes (password_wo, client_secret_wo).
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+      # Apache only starts once the entrypoint's install has finished, so
+      # the first successful status.php already says installed:true; the
+      # grep guards against a half-initialised instance anyway.
+      - name: Wait for Nextcloud
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "$NEXTCLOUD_ENDPOINT/status.php" | grep -q '"installed":true'; then
+              curl -sS "$NEXTCLOUD_ENDPOINT/status.php"; echo
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Nextcloud did not finish installing within 5 minutes"
+          docker logs "${{ job.services.nextcloud.id }}"
+          exit 1
+      # occ must run as www-data (the owner of config/ and data/).
+      # Brute-force protection is disabled because the tests deliberately
+      # make failed logins (e.g. after a password rotation), and throttling
+      # them would only slow the run down — never do this on a real instance.
+      - name: Configure Nextcloud
+        run: |
+          occ() { docker exec -u www-data "${{ job.services.nextcloud.id }}" php occ "$@"; }
+          occ app:install user_oidc
+          occ app:install groupfolders
+          occ config:system:set auth.bruteforce.protection.enabled --type=boolean --value=false
+          occ app:list --enabled | grep -E 'user_oidc|groupfolders'
+      - run: make testacc
+      - name: Nextcloud log on failure
+        if: failure()
+        run: docker exec -u www-data "${{ job.services.nextcloud.id }}" cat data/nextcloud.log | tail -n 200
 
   # Intentionally run as @latest rather than a pinned SHA/tag, unlike
   # every other action/tool in this workflow: govulncheck's own guidance
