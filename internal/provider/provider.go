@@ -173,7 +173,17 @@ func (p *NextcloudProvider) Configure(ctx context.Context, req provider.Configur
 
 // DataSources returns the list of available data sources
 func (p *NextcloudProvider) DataSources(ctx context.Context) []func() datasource.DataSource {
-	return []func() datasource.DataSource{}
+	return []func() datasource.DataSource{
+		NewUserDataSource,
+		NewUsersDataSource,
+		NewGroupDataSource,
+		NewGroupsDataSource,
+		NewUserOIDCProviderDataSource,
+		NewExternalStorageDataSource,
+		NewSharesDataSource,
+		NewServerInfoDataSource,
+		NewAppsDataSource,
+	}
 }
 
 // Resources returns the list of available resources

@@ -23,6 +23,11 @@ type User struct {
 	Language    string    `json:"language"`
 	Locale      string    `json:"locale"`
 	Timezone    string    `json:"timezone"`
+	Groups      []string  `json:"groups"`
+	// e.g. "Database" (local account), "user_oidc", "LDAP".
+	Backend string `json:"backend"`
+	// Milliseconds since the epoch, 0 when the user never logged in.
+	LastLogin int64 `json:"lastLogin"`
 }
 
 // UserQuota holds the quota object; only its "quota" member is used.

@@ -9,8 +9,10 @@ import (
 
 // Group is a Nextcloud group as returned by GET /cloud/groups/details.
 type Group struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayname"`
+	ID          string   `json:"id"`
+	DisplayName string   `json:"displayname"`
+	UserCount   int64    `json:"usercount"`
+	Disabled    FlexBool `json:"disabled"`
 }
 
 // CreateGroup creates a group. An empty displayName lets Nextcloud default

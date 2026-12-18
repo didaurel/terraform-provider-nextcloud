@@ -6,6 +6,7 @@ FEATURES:
 
 * **New Resource:** `nextcloud_app` (install from the app store and enable, or keep disabled; `disable_on_destroy` defaults to false; group restrictions reported read-only)
 * **New Resource:** `nextcloud_app_config` (one app config value, e.g. core sharing policies; Nextcloud's value normalization isn't reported as drift)
+* **New Data Sources:** `nextcloud_user`, `nextcloud_users`, `nextcloud_group` (with members), `nextcloud_groups`, `nextcloud_user_oidc_provider` (by identifier), `nextcloud_external_storage` (by id or mount point), `nextcloud_shares` (shares of a path), `nextcloud_server_info` (version and capabilities), `nextcloud_apps`
 
 ## 0.1.0 (December 17, 2026)
 
