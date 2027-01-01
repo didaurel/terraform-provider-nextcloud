@@ -107,9 +107,9 @@ Optional:
 - `port` (Number) Endpoint port. Unset = the scheme's default.
 - `proxy` (String) HTTP proxy URL for S3 requests.
 - `region` (String) Bucket region (e.g. "eu-west-1").
-- `secret_key_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Secret access key, write-only: never stored in plan or state, and never returned by Nextcloud (requires Terraform/OpenTofu >= 1.11). Required with access_key. Sent on creation, when access_key is first set, and whenever secret_key_wo_version changes. Rotating the secret alone keeps every share; rotating access_key does not (see access_key).
+- `secret_key_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Secret access key, write-only: never stored in plan or state, and never returned by Nextcloud (requires Terraform/OpenTofu >= 1.11). Required with access_key, along with secret_key_wo_version. Sent on creation and whenever access_key or secret_key_wo_version changes. Rotating the secret alone keeps every share; rotating access_key does not (see access_key).
 - `secret_key_wo_version` (Number) Arbitrary number to bump to re-send secret_key_wo (a write-only value can't trigger a change on its own).
-- `sse_c_key_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Customer-provided server-side encryption key (SSE-C), write-only. Sent on creation and whenever sse_c_key_wo_version changes.
+- `sse_c_key_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Customer-provided server-side encryption key (SSE-C), write-only. Requires sse_c_key_wo_version. Sent on creation and whenever sse_c_key_wo_version changes.
 - `sse_c_key_wo_version` (Number) Arbitrary number to bump to re-send sse_c_key_wo (a write-only value can't trigger a change on its own).
 - `storage_class` (String) Storage class of uploaded objects (e.g. "STANDARD_IA"). Unset = the bucket's default.
 - `timeout` (Number) Request timeout in seconds. Not offered by the admin UI. Defaults to 15 (Nextcloud's own default).

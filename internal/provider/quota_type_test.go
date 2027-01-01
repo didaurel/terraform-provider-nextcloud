@@ -58,6 +58,10 @@ func TestQuotaSemanticEquals(t *testing.T) {
 		{"5 GB", "5GB", true},
 		{"none", "none", true},
 		{"5 GB", "5 MB", false},
+		// Observed: Nextcloud rounds what it stores.
+		{"1500 MB", "1610612736", true},
+		{"5000000000", "5046586573", true},
+		{"1500 MB", "1.4 GB", false},
 		{"none", "0", false},
 		{"garbage", "garbage", false}, // unparsable is never equal
 	}
@@ -80,5 +84,27 @@ func TestQuotaFromBytes(t *testing.T) {
 	}
 	if got := quotaFromBytes(5368709120); got != "5368709120" {
 		t.Errorf("quotaFromBytes(5368709120) = %q", got)
+	}
+}
+
+// Expected values computed by Nextcloud 35's own humanFileSize /
+// computerFileSize.
+func TestStoredQuota(t *testing.T) {
+	for in, want := range map[int64]int64{
+		quotaUnlimited: quotaUnlimited,
+		0:              0,
+		1023:           1023,
+		1500:           1024,
+		1572864000:     1610612736, // 1500 MB -> 1.5 GB
+		5000000000:     5046586573, // -> 4.7 GB
+		5368709120:     5368709120,
+	} {
+		got := storedQuota(in)
+		if got != want {
+			t.Errorf("storedQuota(%d) = %d, want %d", in, got, want)
+		}
+		if again := storedQuota(got); again != got {
+			t.Errorf("storedQuota(%d) = %d: not stable", got, again)
+		}
 	}
 }

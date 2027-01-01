@@ -249,6 +249,44 @@ resource "nextcloud_share" "link" {
 					resource.TestCheckResourceAttr(res, "password_wo_version", "2"),
 				),
 			},
+			// Read only: Nextcloud stores 17, which must not show as drift.
+			{
+				Config: config(`
+  permissions = 1
+`),
+				Check: resource.TestCheckResourceAttr(res, "permissions", "1"),
+			},
+			{
+				Config: config(`
+  permissions = 15
+`),
+				Check: resource.TestCheckResourceAttr(res, "permissions", "15"),
+			},
+		},
+	})
+}
+
+// Same as the permissions steps of TestAccShareLink, but at creation, where
+// a mismatch taints the share.
+func TestAccShareLinkReadOnly(t *testing.T) {
+	folder := "/" + acctest.RandomWithPrefix("tfacc")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckShareDestroy,
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { testAccFolder(t, folder) },
+				Config: testAccProviderConfig() + fmt.Sprintf(`
+resource "nextcloud_share" "link" {
+  path        = %q
+  share_type  = "link"
+  permissions = 1
+}
+`, folder),
+				Check: resource.TestCheckResourceAttr("nextcloud_share.link", "permissions", "1"),
+			},
 		},
 	})
 }
@@ -365,6 +403,11 @@ resource "nextcloud_share" "test" {
 			step(`  share_type  = "user"
   share_with  = "alice"
   permissions = 0`, `(?s)permissions.*between 1 and 31`),
+			step(`  share_type  = "user"
+  share_with  = "alice"
+  permissions = 4`, `Missing read permission`),
+			step(`  share_type  = "link"
+  password_wo = "Some-Long-Pass-123"`, `(?s)password_wo.*password_wo_version`),
 			step(`  share_type  = "link"
   expire_date = "31/12/2099"`, `YYYY-MM-DD`),
 			step(`  share_type = "team"`, `(?s)share_type.*value must be one of`),

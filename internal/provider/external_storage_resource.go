@@ -234,14 +234,14 @@ func (r *externalStorageResource) Schema(ctx context.Context, req resource.Schem
 						Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 					},
 					"secret_key_wo": schema.StringAttribute{
-						Description: "Secret access key, write-only: never stored in plan or state, and never returned by Nextcloud (requires Terraform/OpenTofu >= 1.11). Required with access_key. Sent on creation, when access_key is first set, and whenever secret_key_wo_version changes. Rotating the secret alone keeps every share; rotating access_key does not (see access_key).",
+						Description: "Secret access key, write-only: never stored in plan or state, and never returned by Nextcloud (requires Terraform/OpenTofu >= 1.11). Required with access_key, along with secret_key_wo_version. Sent on creation and whenever access_key or secret_key_wo_version changes. Rotating the secret alone keeps every share; rotating access_key does not (see access_key).",
 						Optional:    true,
 						Sensitive:   true,
 						WriteOnly:   true,
 					},
 					"secret_key_wo_version": secretVersion("secret_key_wo"),
 					"sse_c_key_wo": schema.StringAttribute{
-						Description: "Customer-provided server-side encryption key (SSE-C), write-only. Sent on creation and whenever sse_c_key_wo_version changes.",
+						Description: "Customer-provided server-side encryption key (SSE-C), write-only. Requires sse_c_key_wo_version. Sent on creation and whenever sse_c_key_wo_version changes.",
 						Optional:    true,
 						Sensitive:   true,
 						WriteOnly:   true,
@@ -297,6 +297,14 @@ func (r *externalStorageResource) ConfigValidators(ctx context.Context) []resour
 		resourcevalidator.RequiredTogether(
 			path.MatchRoot("s3").AtName("access_key"),
 			path.MatchRoot("s3").AtName("secret_key_wo"),
+			path.MatchRoot("s3").AtName("secret_key_wo_version"),
+		),
+		// Versions are mandatory: without one, adding or changing a secret
+		// on an existing mount would plan "no changes" and silently never
+		// send it.
+		resourcevalidator.RequiredTogether(
+			path.MatchRoot("s3").AtName("sse_c_key_wo"),
+			path.MatchRoot("s3").AtName("sse_c_key_wo_version"),
 		),
 	}
 }
@@ -432,10 +440,12 @@ func storageRequest(ctx context.Context, plan, config, prior *externalStorageMod
 		} else {
 			req.AuthMechanism = authS3AccessKey
 			opts["key"] = p.AccessKey.ValueString()
-			// Also send it when switching from the default credential chain,
+			// A secret belongs to its access key: keeping the stored one
+			// with a new key would break the mount. This also covers the
+			// switch from the default credential chain (prior key null),
 			// where nothing is stored yet.
 			opts["secret"] = secretToSend(
-				priorS3 == nil || priorS3.AccessKey.IsNull() || versionChanged(priorS3.SecretKeyWOVersion, p.SecretKeyWOVersion),
+				priorS3 == nil || !priorS3.AccessKey.Equal(p.AccessKey) || versionChanged(priorS3.SecretKeyWOVersion, p.SecretKeyWOVersion),
 				c.SecretKeyWO)
 		}
 		req.Backend, req.BackendOptions = backendS3, opts

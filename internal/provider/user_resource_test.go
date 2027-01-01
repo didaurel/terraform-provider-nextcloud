@@ -239,3 +239,30 @@ func TestAccUserResourceValidation(t *testing.T) {
 		},
 	})
 }
+
+// Values Nextcloud rewrites: quotas are rounded, emails lowercased. The
+// configured spelling must stay in state, and never show as drift.
+func TestAccUserResourceNormalizedValues(t *testing.T) {
+	userID := acctest.RandomWithPrefix("tfacc")
+	const res = "nextcloud_user.test"
+	step := func(email, quota string) resource.TestStep {
+		return resource.TestStep{
+			Config: testAccUserConfig(userID, map[string]string{"email": fmt.Sprintf("%q", email), "quota": fmt.Sprintf("%q", quota)}),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(res, "email", email),
+				resource.TestCheckResourceAttr(res, "quota", quota),
+			),
+		}
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckUserDestroy,
+		Steps: []resource.TestStep{
+			step("Alice.Martin@Example.com", "1500 MB"),
+			step("alice.MARTIN@example.com", "5000000000"),
+			step("Alice.Other@Example.com", "1234567 KB"),
+		},
+	})
+}

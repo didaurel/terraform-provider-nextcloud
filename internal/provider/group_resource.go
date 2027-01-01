@@ -70,6 +70,8 @@ func (r *groupResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 				PlanModifiers: []planmodifier.String{
 					defaultsToAttribute{source: "group_id"},
 				},
+				// "" would be read back as the group id -> inconsistent result.
+				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 		},
 	}

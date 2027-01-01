@@ -9,7 +9,7 @@ import (
 
 func TestGetGroupMembers(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.EscapedPath() != "/ocs/v2.php/cloud/groups/%C3%89quipe%20Test/users" {
+		if r.URL.EscapedPath() != "/ocs/v2.php/cloud/groups/%25C3%2589quipe+Test/users" {
 			t.Errorf("escaped path = %q", r.URL.EscapedPath())
 		}
 		_, _ = io.WriteString(w, `{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"users":["alice","bob"]}}}`)

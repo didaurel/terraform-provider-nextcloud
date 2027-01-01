@@ -208,3 +208,52 @@ func TestCustomHeadersOverride(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+// Only Nextcloud saying "no such object" counts as not found. All bodies
+// below were observed on a real instance.
+func TestNotFoundOnlyFromNextcloud(t *testing.T) {
+	const (
+		html    = `<!DOCTYPE HTML><html><head><title>404 Not Found</title></head></html>`
+		noRoute = `{"ocs":{"meta":{"status":"failure","statuscode":998,"message":"Invalid query, please check the syntax. API specifications are here: http://www.freedesktop.org/wiki/Specifications/open-collaboration-services.\n"},"data":[]}}`
+		missing = `{"ocs":{"meta":{"status":"failure","statuscode":998,"message":""},"data":[]}}`
+		storage = `{"message":"Storage with ID \"999\" not found"}`
+	)
+	ctx := context.Background()
+	ocsCalls := map[string]func(*Client) error{
+		"GetUser":            func(c *Client) error { _, err := c.GetUser(ctx, "x"); return err },
+		"DeleteUser":         func(c *Client) error { return c.DeleteUser(ctx, "x") },
+		"GetGroupMembers":    func(c *Client) error { _, _, err := c.GetGroupMembers(ctx, "x"); return err },
+		"GetShare":           func(c *Client) error { _, err := c.GetShare(ctx, "1"); return err },
+		"DeleteShare":        func(c *Client) error { return c.DeleteShare(ctx, "1") },
+		"GetAppInfo":         func(c *Client) error { _, err := c.GetAppInfo(ctx, "x"); return err },
+		"DeleteOIDCProvider": func(c *Client) error { return c.DeleteOIDCProvider(ctx, 1) },
+		"DeleteOIDCUser":     func(c *Client) error { return c.DeleteOIDCUser(ctx, "x") },
+	}
+	storageCalls := map[string]func(*Client) error{
+		"DeleteExternalStorage": func(c *Client) error { return c.DeleteExternalStorage(ctx, 999) },
+	}
+	for _, tc := range []struct {
+		name    string
+		body    string
+		calls   map[string]func(*Client) error
+		wantErr bool
+	}{
+		{"missing object", missing, ocsCalls, false},
+		{"HTML page", html, ocsCalls, true},
+		{"app not enabled", noRoute, ocsCalls, true},
+		{"missing storage", storage, storageCalls, false},
+		{"HTML page", html, storageCalls, true},
+	} {
+		for name, call := range tc.calls {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = io.WriteString(w, tc.body)
+				})
+				if err := call(c); (err != nil) != tc.wantErr {
+					t.Errorf("error = %v, want an error: %v", err, tc.wantErr)
+				}
+			})
+		}
+	}
+}

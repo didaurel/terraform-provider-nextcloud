@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -89,9 +90,11 @@ func (r *userResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				PlanModifiers: []planmodifier.String{
 					defaultsToAttribute{source: "user_id"},
 				},
+				// "" would be read back as the user id -> inconsistent result.
+				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 			"email": schema.StringAttribute{
-				Description: "Primary email address. Removing it clears the address in Nextcloud. At least one of email or password_wo must be set: without a password, Nextcloud emails the user a link to set one (the account is created even if sending fails).",
+				Description: "Primary email address. Nextcloud stores it in lowercase; a difference in case only is ignored. Removing it clears the address in Nextcloud. At least one of email or password_wo must be set: without a password, Nextcloud emails the user a link to set one (the account is created even if sending fails).",
 				Optional:    true,
 				Validators: []validator.String{
 					// "" would be read back as null (confirmed) -> inconsistent result.
@@ -110,7 +113,7 @@ func (r *userResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 			},
 			"quota": schema.StringAttribute{
 				CustomType:  QuotaType{},
-				Description: `Storage quota: "none" (unlimited, the default) or a size such as "5 GB", "512MB" or a byte count (binary units: 1 GB = 1024^3 bytes). Equivalent spellings ("5 GB", "5GB", "5368709120") never cause a diff. "default" is not supported.`,
+				Description: `Storage quota: "none" (unlimited, the default) or a size such as "5 GB", "512MB" or a byte count (binary units: 1 GB = 1024^3 bytes). Equivalent spellings ("5 GB", "5GB", "5368709120") never cause a diff. Nextcloud rounds quotas to one decimal of the largest unit: "1500 MB" is applied as 1.5 GB (1536 MB). "default" is not supported.`,
 				Optional:    true,
 				Computed:    true,
 				Default:     stringdefault.StaticString("none"),
@@ -368,7 +371,9 @@ func userToModel(u *client.User, m *userResourceModel) diag.Diagnostics {
 	m.DisplayName = types.StringValue(u.DisplayName)
 	if u.Email == nil || *u.Email == "" {
 		m.Email = types.StringNull()
-	} else {
+	} else if !sameEmail(m.Email.ValueString(), *u.Email) {
+		// Otherwise keep the configured spelling: m holds the plan or the
+		// prior state, and Nextcloud only ever returns lowercase.
 		m.Email = types.StringValue(*u.Email)
 	}
 	m.Enabled = types.BoolValue(u.Enabled)
@@ -384,6 +389,12 @@ func userToModel(u *client.User, m *userResourceModel) diag.Diagnostics {
 	}
 	m.Quota = NewQuotaValue(quotaFromBytes(b))
 	return diags
+}
+
+// sameEmail compares two addresses the way Nextcloud stores them: trimmed
+// and lowercased (User::setSystemEMailAddress).
+func sameEmail(a, b string) bool {
+	return strings.ToLower(strings.TrimSpace(a)) == strings.ToLower(strings.TrimSpace(b))
 }
 
 func knownNonEmpty(v types.String) bool {

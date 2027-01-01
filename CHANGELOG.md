@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+UPGRADE NOTES:
+
+* `nextcloud_share`: `password_wo` now requires `password_wo_version`, and a user or group share's `permissions` must include 1 (read)
+* `nextcloud_external_storage`: `s3.secret_key_wo` now requires `s3.secret_key_wo_version`, and `s3.sse_c_key_wo` requires `s3.sse_c_key_wo_version`. If one was missing, set it to 1: the secret is simply sent again
+
+BUG FIXES:
+
+* `nextcloud_group`, `nextcloud_group_membership`: a group id containing `+`, `/` or `%` now reaches the right group. Destroying or renaming `R+D` used to act on the group `R D` instead; deleting `a/b` failed, and memberships of such groups were re-created on every plan
+* All resources: a 404 that doesn't come from Nextcloud saying the object is missing (web server or proxy page, app not enabled) is now an error, instead of removing the resource from the state or reporting a deletion as successful
+* `nextcloud_user`: a quota that Nextcloud rounds (`"1500 MB"` -> 1.5 GB) or an `email` with uppercase letters no longer fails the apply and taints the user
+* `nextcloud_share`: `permissions` without 16 (share) on a link no longer fails the apply when Nextcloud adds it by itself
+* `nextcloud_group`, `nextcloud_user`: an empty `display_name` is now rejected at plan time instead of failing the apply
+* `nextcloud_external_storage`: changing `s3.access_key` now always sends the configured secret; the mount used to keep the previous key's secret
+* `nextcloud_share`, `nextcloud_external_storage`: a link password, S3 secret key or SSE-C key set without its `_version` is now a plan-time error instead of being silently ignored
+
 ## 0.2.0 (December 18, 2026)
 
 FEATURES:

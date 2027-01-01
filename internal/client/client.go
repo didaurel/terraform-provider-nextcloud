@@ -165,12 +165,27 @@ func IsStatus(err error, httpStatus, ocsStatus int) bool {
 	return ocsStatus == 0 || e.StatusCode == ocsStatus
 }
 
-// IsNotFound reports whether err is a plain HTTP 404 *Error — the "object
-// does not exist" signal on endpoints that use one (e.g. GET/DELETE of a
-// user). Endpoints that signal absence differently must be checked with
-// IsStatus by their own object-type file.
+// unknownRouteMessage starts the message of the OCS answer to a path no app
+// handles, e.g. any call to an app that isn't enabled (confirmed: HTTP 404 /
+// OCS 998 "Invalid query, please check the syntax. ..."; not translated).
+const unknownRouteMessage = "Invalid query"
+
+// IsNotFound reports whether err is Nextcloud itself answering HTTP 404 in
+// an OCS envelope — the "object does not exist" signal on endpoints that
+// use one (e.g. GET/DELETE of a user). Endpoints that signal absence
+// differently must be checked with IsStatus by their own object-type file.
+//
+// Any other 404 says nothing about the object, and treating it as "gone"
+// would drop a live resource from the state or report a deletion that never
+// happened: an HTML page from a web server or proxy (no OCS envelope, so no
+// StatusCode), or Nextcloud not knowing the route at all. The 998 code alone
+// can't tell the latter apart: deleting a missing user is a 998 too.
 func IsNotFound(err error) bool {
-	return IsStatus(err, http.StatusNotFound, 0)
+	var e *Error
+	return errors.As(err, &e) &&
+		e.HTTPStatus == http.StatusNotFound &&
+		e.StatusCode != 0 &&
+		!strings.HasPrefix(e.Message, unknownRouteMessage)
 }
 
 // ocsEnvelope is the {"ocs":{"meta":{...},"data":...}} wrapper around every
