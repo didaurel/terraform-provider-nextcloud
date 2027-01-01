@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -39,15 +41,35 @@ func TestGetGroupOnlySubstringMatchesIsNotFound(t *testing.T) {
 	}
 }
 
-func TestGroupIDIsEscaped(t *testing.T) {
-	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.EscapedPath(); got != "/ocs/v2.php/cloud/groups/%C3%89quipe%20Test" {
-			t.Errorf("escaped path = %q", got)
-		}
-		_, _ = io.WriteString(w, `{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[]}}`)
-	})
-	if err := c.SetGroupDisplayName(context.Background(), "Équipe Test", "x"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+// Replays Nextcloud's double decoding on /cloud/groups/{id}: the router
+// decodes the path, then GroupsController calls urldecode() on the result.
+// Every call on these routes must still reach the exact group.
+func TestGroupIDSurvivesDoubleDecoding(t *testing.T) {
+	for _, id := range []string{"R+D", "R D", "a/b", "Équipe Test", "100%", "50%2B", "a?b#c&d"} {
+		t.Run(id, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				// A %2F in the path itself is refused by Apache.
+				if strings.Contains(strings.ToUpper(r.URL.EscapedPath()), "%2F") {
+					t.Errorf("escaped path %q contains %%2F", r.URL.EscapedPath())
+				}
+				segment := strings.TrimPrefix(r.URL.Path, "/ocs/v2.php/cloud/groups/")
+				segment = strings.TrimSuffix(segment, "/users")
+				if got, err := url.QueryUnescape(segment); err != nil || got != id {
+					t.Errorf("%s reaches group %q (%v), want %q", r.Method, got, err, id)
+				}
+				_, _ = io.WriteString(w, `{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"users":[]}}}`)
+			})
+			ctx := context.Background()
+			if err := c.SetGroupDisplayName(ctx, id, "x"); err != nil {
+				t.Errorf("SetGroupDisplayName: %v", err)
+			}
+			if err := c.DeleteGroup(ctx, id); err != nil {
+				t.Errorf("DeleteGroup: %v", err)
+			}
+			if _, _, err := c.GetGroupMembers(ctx, id); err != nil {
+				t.Errorf("GetGroupMembers: %v", err)
+			}
+		})
 	}
 }
 

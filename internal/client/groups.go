@@ -15,6 +15,18 @@ type Group struct {
 	Disabled    FlexBool `json:"disabled"`
 }
 
+// groupPath returns the /cloud/groups/{id} path of a group.
+//
+// The id is escaped TWICE: on these routes only, Nextcloud's
+// GroupsController calls urldecode() on a parameter the router has already
+// decoded. Escaped once, "R+D" reaches the controller as "R D" (confirmed:
+// deleting "R+D" deleted the group "R D"), and the %2F of "a/b" is refused
+// by Apache with an HTML 404. The inner escaping must be QueryEscape, the
+// exact inverse of urldecode(): PathEscape leaves "+" as is.
+func groupPath(id string) string {
+	return "/cloud/groups/" + url.PathEscape(url.QueryEscape(id))
+}
+
 // CreateGroup creates a group. An empty displayName lets Nextcloud default
 // it to the group id (confirmed empirically).
 //
@@ -56,7 +68,7 @@ func (c *Client) GetGroup(ctx context.Context, id string) (*Group, error) {
 // Confirmed codes: missing group -> HTTP 404 / OCS 998.
 func (c *Client) SetGroupDisplayName(ctx context.Context, id, displayName string) error {
 	body := map[string]string{"key": "displayname", "value": displayName}
-	return c.ocs(ctx, http.MethodPut, "/cloud/groups/"+url.PathEscape(id), body, nil)
+	return c.ocs(ctx, http.MethodPut, groupPath(id), body, nil)
 }
 
 // DeleteGroup deletes a group. Deleting a group that no longer exists is
@@ -66,7 +78,7 @@ func (c *Client) SetGroupDisplayName(ctx context.Context, id, displayName string
 // Confirmed empirically: unlike users (HTTP 404), deleting a missing group
 // answers HTTP 400 / OCS 101 — so a plain IsNotFound check would miss it.
 func (c *Client) DeleteGroup(ctx context.Context, id string) error {
-	err := c.ocs(ctx, http.MethodDelete, "/cloud/groups/"+url.PathEscape(id), nil, nil)
+	err := c.ocs(ctx, http.MethodDelete, groupPath(id), nil, nil)
 	if IsStatus(err, http.StatusBadRequest, 101) {
 		return nil
 	}

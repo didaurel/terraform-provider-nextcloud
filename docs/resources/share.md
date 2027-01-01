@@ -55,9 +55,9 @@ output "deliverables_url" {
 - `hide_download` (Boolean) Links only: hide the download button (view only). Defaults to false.
 - `label` (String) Links only: label shown in the share list, to tell several links on the same item apart.
 - `note` (String) Note shown to the recipient.
-- `password_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Links only: password protecting the link, write-only: never stored in plan or state, and never returned by Nextcloud (requires Terraform/OpenTofu >= 1.11). Subject to the server's password policy. Sent on creation and whenever password_wo_version changes.
+- `password_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Links only: password protecting the link, write-only: never stored in plan or state, and never returned by Nextcloud (requires Terraform/OpenTofu >= 1.11). Subject to the server's password policy. Requires password_wo_version. Sent on creation and whenever password_wo_version changes.
 - `password_wo_version` (Number) Arbitrary number to bump to re-send password_wo (a write-only value can't trigger a change on its own).
-- `permissions` (Number) Sum of: 1 read, 2 update, 4 create, 8 delete, 16 share (e.g. 15 = everything but resharing). Unset = the server's default when the share is created (31 for user and group shares, 17 for links) — removing it later keeps the current value. On a file, only read, update and share apply.
+- `permissions` (Number) Sum of: 1 read, 2 update, 4 create, 8 delete, 16 share (e.g. 15 = everything but resharing). Unset = the server's default when the share is created (31 for user and group shares, 17 for links) — removing it later keeps the current value. User and group shares must include 1 (read). On a link that includes read, Nextcloud adds 16 by itself when public links may be added to other servers (its default): 1 and 17 are then the same, and no diff is shown. On a file, only read, update and share apply.
 - `share_with` (String) Recipient user or group id. Required for user and group shares, not allowed for links. Can't be changed in place (the API refuses): changing it forces a new share.
 
 ### Read-Only

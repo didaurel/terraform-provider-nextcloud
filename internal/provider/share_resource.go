@@ -9,10 +9,10 @@ package provider
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -30,16 +30,23 @@ import (
 )
 
 var (
-	_ resource.Resource                   = &shareResource{}
-	_ resource.ResourceWithConfigure      = &shareResource{}
-	_ resource.ResourceWithImportState    = &shareResource{}
-	_ resource.ResourceWithValidateConfig = &shareResource{}
+	_ resource.Resource                     = &shareResource{}
+	_ resource.ResourceWithConfigure        = &shareResource{}
+	_ resource.ResourceWithImportState      = &shareResource{}
+	_ resource.ResourceWithConfigValidators = &shareResource{}
+	_ resource.ResourceWithValidateConfig   = &shareResource{}
 )
 
 const (
 	shareTypeUser  = "user"
 	shareTypeGroup = "group"
 	shareTypeLink  = "link"
+)
+
+// Permission bits (OCP\Constants::PERMISSION_*) with a special role here.
+const (
+	permissionRead  = 1
+	permissionShare = 16
 )
 
 var shareTypeCodes = map[string]int{
@@ -129,7 +136,7 @@ func (r *shareResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 			"permissions": schema.Int64Attribute{
-				Description: "Sum of: 1 read, 2 update, 4 create, 8 delete, 16 share (e.g. 15 = everything but resharing). Unset = the server's default when the share is created (31 for user and group shares, 17 for links) — removing it later keeps the current value. On a file, only read, update and share apply.",
+				Description: "Sum of: 1 read, 2 update, 4 create, 8 delete, 16 share (e.g. 15 = everything but resharing). Unset = the server's default when the share is created (31 for user and group shares, 17 for links) — removing it later keeps the current value. User and group shares must include 1 (read). On a link that includes read, Nextcloud adds 16 by itself when public links may be added to other servers (its default): 1 and 17 are then the same, and no diff is shown. On a file, only read, update and share apply.",
 				Optional:    true,
 				Computed:    true,
 				PlanModifiers: []planmodifier.Int64{
@@ -165,7 +172,7 @@ func (r *shareResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 				Default:     booldefault.StaticBool(false),
 			},
 			"password_wo": schema.StringAttribute{
-				Description: "Links only: password protecting the link, write-only: never stored in plan or state, and never returned by Nextcloud (requires Terraform/OpenTofu >= 1.11). Subject to the server's password policy. Sent on creation and whenever password_wo_version changes.",
+				Description: "Links only: password protecting the link, write-only: never stored in plan or state, and never returned by Nextcloud (requires Terraform/OpenTofu >= 1.11). Subject to the server's password policy. Requires password_wo_version. Sent on creation and whenever password_wo_version changes.",
 				Optional:    true,
 				Sensitive:   true,
 				WriteOnly:   true,
@@ -178,6 +185,14 @@ func (r *shareResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"url":   computedString("Links only: the public URL."),
 			"owner": computedString("Account that owns the share (the provider's account)."),
 		},
+	}
+}
+
+func (r *shareResource) ConfigValidators(ctx context.Context) []resource.ConfigValidator {
+	return []resource.ConfigValidator{
+		// Without a version, adding a password to an existing link would
+		// plan "no changes" and silently leave the link unprotected.
+		resourcevalidator.RequiredTogether(path.MatchRoot("password_wo"), path.MatchRoot("password_wo_version")),
 	}
 }
 
@@ -201,6 +216,12 @@ func (r *shareResource) ValidateConfig(ctx context.Context, req resource.Validat
 		resp.Diagnostics.AddAttributeError(path.Root("share_with"), "Missing share_with",
 			fmt.Sprintf("A %s share needs share_with (the recipient %s id).", cfg.ShareType.ValueString(), cfg.ShareType.ValueString()))
 	}
+	// Confirmed: without read, a create silently adds it (4 -> 5) and every
+	// later update is refused ("File share needs at least read permission").
+	if p := cfg.Permissions; !p.IsNull() && !p.IsUnknown() && p.ValueInt64()&permissionRead == 0 {
+		resp.Diagnostics.AddAttributeError(path.Root("permissions"), "Missing read permission",
+			fmt.Sprintf("A %s share always includes read: use %d instead of %d.", cfg.ShareType.ValueString(), p.ValueInt64()|permissionRead, p.ValueInt64()))
+	}
 	for attr, set := range map[string]bool{
 		"label":       !cfg.Label.IsNull(),
 		"password_wo": !cfg.PasswordWO.IsNull(),
@@ -222,9 +243,23 @@ func (r *shareResource) Configure(ctx context.Context, req resource.ConfigureReq
 	}
 }
 
-// shareState converts an API share to the model. The write-only password
-// is always null and its version comes from versionFrom.
-func shareState(s *client.Share, versionFrom types.Int64) (*shareModel, error) {
+// sharePermissions returns the permissions to record for s, given the
+// planned or previously recorded ones. On a link with read, Nextcloud adds
+// the share bit by itself (confirmed on create and update: 1 -> 17,
+// 15 -> 31) unless federation on public shares is disabled; recording it
+// would contradict the configuration, so the prior value is kept.
+func sharePermissions(s *client.Share, prior types.Int64) types.Int64 {
+	p := prior.ValueInt64() // 0 when null or unknown
+	if s.ShareType == client.ShareTypeLink && p&permissionRead != 0 && s.Permissions == p|permissionShare {
+		return prior
+	}
+	return types.Int64Value(s.Permissions)
+}
+
+// shareState converts an API share to the model. prior is the plan or the
+// previous state: it supplies the password version (the write-only password
+// itself is always null) and the permissions' configured form.
+func shareState(s *client.Share, prior *shareModel) (*shareModel, error) {
 	typeName, ok := shareTypeName(s.ShareType)
 	if !ok {
 		return nil, fmt.Errorf("share %s has type %d, which this provider doesn't manage (supported: user, group, link)", s.ID, s.ShareType)
@@ -234,13 +269,13 @@ func shareState(s *client.Share, versionFrom types.Int64) (*shareModel, error) {
 		Path:              types.StringValue(s.Path),
 		ShareType:         types.StringValue(typeName),
 		ShareWith:         types.StringNull(),
-		Permissions:       types.Int64Value(s.Permissions),
+		Permissions:       sharePermissions(s, prior.Permissions),
 		ExpireDate:        types.StringNull(),
 		Note:              types.StringNull(),
 		Label:             types.StringNull(),
 		HideDownload:      types.BoolValue(bool(s.HideDownload)),
 		PasswordWO:        types.StringNull(),
-		PasswordWOVersion: versionFrom,
+		PasswordWOVersion: prior.PasswordWOVersion,
 		Token:             types.StringNull(),
 		URL:               types.StringNull(),
 		Owner:             types.StringValue(s.UIDOwner),
@@ -326,7 +361,7 @@ func (r *shareResource) Create(ctx context.Context, req resource.CreateRequest, 
 	s, err := r.client.CreateShare(ctx, apiReq)
 	if err != nil {
 		detail := err.Error()
-		if client.IsStatus(err, http.StatusNotFound, 0) {
+		if client.IsNotFound(err) {
 			detail = fmt.Sprintf("The path or the recipient doesn't exist (the path must be visible to the provider's account, %s).\n\n%s", r.client.Username, detail)
 		}
 		resp.Diagnostics.AddError("Error creating share", detail)
@@ -343,12 +378,12 @@ func (r *shareResource) Create(ctx context.Context, req resource.CreateRequest, 
 		}
 	}
 
-	r.setFromAPI(ctx, s.ID, plan.PasswordWOVersion, &resp.State, &resp.Diagnostics)
+	r.setFromAPI(ctx, s.ID, &plan, &resp.State, &resp.Diagnostics)
 }
 
 // setFromAPI re-reads the share (the create/update responses don't carry
 // every field the same way the GET does) and writes it to state.
-func (r *shareResource) setFromAPI(ctx context.Context, id string, version types.Int64, st *tfsdk.State, diags *diag.Diagnostics) {
+func (r *shareResource) setFromAPI(ctx context.Context, id string, plan *shareModel, st *tfsdk.State, diags *diag.Diagnostics) {
 	s, err := r.client.GetShare(ctx, id)
 	if err != nil {
 		diags.AddError("Error reading share", err.Error())
@@ -358,7 +393,7 @@ func (r *shareResource) setFromAPI(ctx context.Context, id string, version types
 		diags.AddError("Error reading share", fmt.Sprintf("Share %s disappeared right after being written.", id))
 		return
 	}
-	m, err := shareState(s, version)
+	m, err := shareState(s, plan)
 	if err != nil {
 		diags.AddError("Unsupported share", err.Error())
 		return
@@ -384,7 +419,7 @@ func (r *shareResource) Read(ctx context.Context, req resource.ReadRequest, resp
 		resp.State.RemoveResource(ctx)
 		return
 	}
-	m, err := shareState(s, state.PasswordWOVersion)
+	m, err := shareState(s, &state)
 	if err != nil {
 		resp.Diagnostics.AddError("Unsupported share", err.Error())
 		return
@@ -420,7 +455,7 @@ func (r *shareResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		resp.Diagnostics.AddError("Error updating share", err.Error())
 		return
 	}
-	r.setFromAPI(ctx, state.ID.ValueString(), plan.PasswordWOVersion, &resp.State, &resp.Diagnostics)
+	r.setFromAPI(ctx, state.ID.ValueString(), &plan, &resp.State, &resp.Diagnostics)
 }
 
 func (r *shareResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

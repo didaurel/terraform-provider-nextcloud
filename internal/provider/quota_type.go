@@ -6,6 +6,9 @@
 // Storing the response verbatim would make every apply diff forever, so
 // this type compares values semantically (in bytes): "5 GB", "5GB" and
 // "5368709120" are all equal, and state keeps whatever the user wrote.
+//
+// Nextcloud also ROUNDS what it stores (see storedQuota), so quotas are
+// compared as stored: "1500 MB" reads back as 1.5 GB (1610612736).
 package provider
 
 import (
@@ -57,6 +60,31 @@ func parseQuota(s string) (int64, error) {
 		return 0, fmt.Errorf("invalid quota %q: %w", s, err)
 	}
 	return int64(math.Round(n * quotaMultipliers[strings.ToLower(m[2])])), nil
+}
+
+// storedQuota returns the byte count Nextcloud reads back for a quota of b
+// bytes. It stores quotas as text produced by OCP\Util::humanFileSize —
+// whole KB, then one decimal from MB up — which this reproduces, rounding at
+// each unit included (checked against the PHP code over 380,000 values).
+// Applying it to an already stored value changes nothing.
+func storedQuota(b int64) int64 {
+	if b < 1024 { // includes quotaUnlimited
+		return b
+	}
+	value, unit := math.Round(float64(b)/1024), float64(1<<10)
+	for value >= 1024 && unit < 1<<50 {
+		value = math.Round(value/1024*10) / 10
+		unit *= 1024
+	}
+	return int64(math.Round(value * unit))
+}
+
+// sameQuota reports whether Nextcloud stores both quotas as the same value.
+// An unparsable quota is never the same as anything.
+func sameQuota(a, b string) bool {
+	x, errX := parseQuota(a)
+	y, errY := parseQuota(b)
+	return errX == nil && errY == nil && storedQuota(x) == storedQuota(y)
 }
 
 // quotaFromBytes is the canonical string written to state on Read; semantic
@@ -111,7 +139,7 @@ func (t QuotaType) ValueType(ctx context.Context) attr.Value {
 	return QuotaValue{}
 }
 
-// QuotaValue is a quota string with byte-based semantic equality.
+// QuotaValue is a quota string with semantic equality (see sameQuota).
 type QuotaValue struct {
 	basetypes.StringValue
 }
@@ -134,9 +162,9 @@ func (v QuotaValue) Type(ctx context.Context) attr.Type {
 	return QuotaType{}
 }
 
-// StringSemanticEquals reports whether two quotas are the same number of
-// bytes. An unparsable value is never semantically equal to anything (the
-// validator rejects it at plan time anyway).
+// StringSemanticEquals reports whether two quotas are the same once stored
+// by Nextcloud. An unparsable value is never semantically equal to anything
+// (the validator rejects it at plan time anyway).
 func (v QuotaValue) StringSemanticEquals(ctx context.Context, newValuable basetypes.StringValuable) (bool, diag.Diagnostics) {
 	var diags diag.Diagnostics
 
@@ -146,23 +174,18 @@ func (v QuotaValue) StringSemanticEquals(ctx context.Context, newValuable basety
 		return false, diags
 	}
 
-	a, errA := parseQuota(v.ValueString())
-	b, errB := parseQuota(newValue.ValueString())
-	if errA != nil || errB != nil {
-		return false, diags
-	}
-	return a == b, diags
+	return sameQuota(v.ValueString(), newValue.ValueString()), diags
 }
 
 // quotaKeepEquivalentState plans the prior state value when the configured
-// quota is the same number of bytes (e.g. "1 GB" in state, "1GB" in config),
+// quota is equivalent (e.g. "1 GB" in state, "1GB" in config),
 // so a mere respelling never shows up as a change. Explicit rather than
 // relying on the framework's semantic-equality hooks, which are documented
 // for refresh and post-apply comparisons.
 type quotaKeepEquivalentState struct{}
 
 func (m quotaKeepEquivalentState) Description(ctx context.Context) string {
-	return "Keeps the prior value when the configured quota is equivalent in bytes."
+	return "Keeps the prior value when the configured quota is equivalent."
 }
 
 func (m quotaKeepEquivalentState) MarkdownDescription(ctx context.Context) string {
@@ -173,9 +196,7 @@ func (m quotaKeepEquivalentState) PlanModifyString(ctx context.Context, req plan
 	if req.StateValue.IsNull() || req.PlanValue.IsNull() || req.PlanValue.IsUnknown() {
 		return
 	}
-	a, errA := parseQuota(req.StateValue.ValueString())
-	b, errB := parseQuota(req.PlanValue.ValueString())
-	if errA == nil && errB == nil && a == b {
+	if sameQuota(req.StateValue.ValueString(), req.PlanValue.ValueString()) {
 		resp.PlanValue = req.StateValue
 	}
 }

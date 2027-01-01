@@ -38,7 +38,7 @@ func (c *Client) GetGroupMembers(ctx context.Context, groupID string) (members [
 	var out struct {
 		Users []string `json:"users"`
 	}
-	err = c.ocs(ctx, http.MethodGet, "/cloud/groups/"+url.PathEscape(groupID)+"/users", nil, &out)
+	err = c.ocs(ctx, http.MethodGet, groupPath(groupID)+"/users", nil, &out)
 	if IsNotFound(err) {
 		return nil, false, nil
 	}

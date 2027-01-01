@@ -224,14 +224,14 @@ func TestAccExternalStorageS3(t *testing.T) {
 					resource.TestCheckResourceAttr(res, "s3.upload_part_size", "524288000"),
 				),
 			},
-			// Back to static credentials: the secret must be sent even
-			// though its version is unchanged-from-null, or the API would
-			// keep "nothing" — a 422 would fail this step.
+			// Back to static credentials: the secret must be sent, or the
+			// API would keep "nothing" — a 422 would fail this step.
 			{
 				Config: testAccS3StorageConfig(name, `
-    bucket        = "tfacc2"
-    access_key    = "AKIATFACC"
-    secret_key_wo = "tfacc-secret-3"
+    bucket                = "tfacc2"
+    access_key            = "AKIATFACC"
+    secret_key_wo         = "tfacc-secret-3"
+    secret_key_wo_version = 3
 `),
 				Check: resource.TestCheckResourceAttr(res, "s3.access_key", "AKIATFACC"),
 			},
@@ -287,6 +287,33 @@ resource "nextcloud_external_storage" "test" {
 }
 `,
 				ExpectError: regexp.MustCompile(`(?s)secret_key_wo`),
+			},
+			{
+				Config: testAccProviderConfig() + `
+resource "nextcloud_external_storage" "test" {
+  mount_point = "/tfacc-version"
+  s3 = {
+    bucket        = "b"
+    hostname      = "h"
+    access_key    = "AKIA"
+    secret_key_wo = "secret"
+  }
+}
+`,
+				ExpectError: regexp.MustCompile(`(?s)secret_key_wo_version`),
+			},
+			{
+				Config: testAccProviderConfig() + `
+resource "nextcloud_external_storage" "test" {
+  mount_point = "/tfacc-sse"
+  s3 = {
+    bucket       = "b"
+    hostname     = "h"
+    sse_c_key_wo = "key"
+  }
+}
+`,
+				ExpectError: regexp.MustCompile(`(?s)sse_c_key_wo_version`),
 			},
 			{
 				Config: testAccProviderConfig() + `

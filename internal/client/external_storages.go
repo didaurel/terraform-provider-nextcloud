@@ -21,6 +21,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -147,10 +148,18 @@ func (c *Client) UpdateExternalStorage(ctx context.Context, id int64, req Extern
 // Deleting a storage also deletes every share inside it (confirmed).
 func (c *Client) DeleteExternalStorage(ctx context.Context, id int64) error {
 	err := c.plainJSON(ctx, http.MethodDelete, fmt.Sprintf("%s/%d", externalStoragesPath, id), nil, nil, 0)
-	if IsNotFound(err) {
+	if isStorageNotFound(err) {
 		return nil
 	}
 	return err
+}
+
+// isStorageNotFound is IsNotFound for these non-OCS endpoints: a missing
+// storage is a 404 with a JSON {"message"} (confirmed: "Storage with ID
+// \"999\" not found"), unlike a web server's or proxy's own 404 page.
+func isStorageNotFound(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.HTTPStatus == http.StatusNotFound && e.Message != ""
 }
 
 // plainJSON calls a non-OCS JSON endpoint (path relative to BaseURL). A

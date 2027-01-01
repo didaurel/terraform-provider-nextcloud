@@ -53,13 +53,13 @@ variable "alice_password" {
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
 - `display_name` (String) Full name shown in the UI. Defaults to user_id.
-- `email` (String) Primary email address. Removing it clears the address in Nextcloud. At least one of email or password_wo must be set: without a password, Nextcloud emails the user a link to set one (the account is created even if sending fails).
+- `email` (String) Primary email address. Nextcloud stores it in lowercase; a difference in case only is ignored. Removing it clears the address in Nextcloud. At least one of email or password_wo must be set: without a password, Nextcloud emails the user a link to set one (the account is created even if sending fails).
 - `enabled` (Boolean) Whether the account can log in. Defaults to true.
 - `language` (String) UI language code (e.g. "fr", "de"). Validated by Nextcloud. Once set, it cannot be cleared through the Nextcloud API: removing the attribute from the configuration leaves the current value in place.
 - `locale` (String) Locale for dates and numbers (e.g. "fr_FR"). Validated by Nextcloud. Once set, it cannot be cleared through the Nextcloud API: removing the attribute from the configuration leaves the current value in place.
 - `password_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Password, write-only: never stored in plan or state (requires Terraform/OpenTofu >= 1.11). It is only sent on creation and whenever password_wo_version changes. Must satisfy the instance's password policy.
 - `password_wo_version` (Number) Arbitrary number to bump to (re)apply password_wo — a write-only value can't trigger a change on its own.
-- `quota` (String) Storage quota: "none" (unlimited, the default) or a size such as "5 GB", "512MB" or a byte count (binary units: 1 GB = 1024^3 bytes). Equivalent spellings ("5 GB", "5GB", "5368709120") never cause a diff. "default" is not supported.
+- `quota` (String) Storage quota: "none" (unlimited, the default) or a size such as "5 GB", "512MB" or a byte count (binary units: 1 GB = 1024^3 bytes). Equivalent spellings ("5 GB", "5GB", "5368709120") never cause a diff. Nextcloud rounds quotas to one decimal of the largest unit: "1500 MB" is applied as 1.5 GB (1536 MB). "default" is not supported.
 - `timezone` (String) IANA timezone (e.g. "Europe/Paris"). Validated by Nextcloud. Once set, it cannot be cleared through the Nextcloud API: removing the attribute from the configuration leaves the current value in place.
 
 ### Read-Only
