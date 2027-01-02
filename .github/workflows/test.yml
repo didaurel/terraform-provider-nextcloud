@@ -120,9 +120,21 @@ jobs:
   # Postgres, not SQLite: SQLite answered "database is locked" (HTTP 500)
   # when Terraform destroys several resources in parallel (seen on a user
   # deletion), which made the job flaky for reasons unrelated to the code.
+  #
+  # Once per CLI, each with its own instance. The Terraform job must keep the
+  # name "acceptance": it is a required check in the repository's ruleset.
   acceptance:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: acceptance
+            cli: terraform
+          - name: acceptance-opentofu
+            cli: tofu
     services:
       # Service containers share a network where each is reachable by its
       # key: Nextcloud reaches this one as "postgres".
@@ -164,11 +176,16 @@ jobs:
         with:
           go-version-file: 'go.mod'
           cache: true
-      # terraform-plugin-testing drives a real terraform binary; >= 1.11 is
-      # needed for write-only attributes (password_wo, client_secret_wo).
+      # terraform-plugin-testing drives a real CLI; >= 1.11 is needed for
+      # write-only attributes (password_wo, client_secret_wo).
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: matrix.cli == 'terraform'
         with:
           terraform_wrapper: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        if: matrix.cli == 'tofu'
+        with:
+          tofu_wrapper: false
       # Apache only starts once the entrypoint's install has finished, so
       # the first successful status.php already says installed:true; the
       # grep guards against a half-initialised instance anyway.
@@ -198,7 +215,9 @@ jobs:
           occ config:system:set files_external_allow_create_new_local --type=boolean --value=true
           occ config:system:set auth.bruteforce.protection.enabled --type=boolean --value=false
           occ app:list --enabled | grep -E 'user_oidc|groupfolders|files_external'
-      - run: make testacc
+      # Explicit path: the Makefile would otherwise pick terraform whenever
+      # the runner has one. make testacc prints which one it uses.
+      - run: TF_ACC_TERRAFORM_PATH="$(command -v ${{ matrix.cli }})" make testacc
       - name: Nextcloud log on failure
         if: failure()
         run: docker exec -u www-data "${{ job.services.nextcloud.id }}" cat data/nextcloud.log | tail -n 200

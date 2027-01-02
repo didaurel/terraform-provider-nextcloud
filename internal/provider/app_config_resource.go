@@ -26,6 +26,7 @@ var (
 	_ resource.ResourceWithConfigure      = &appConfigResource{}
 	_ resource.ResourceWithImportState    = &appConfigResource{}
 	_ resource.ResourceWithValidateConfig = &appConfigResource{}
+	_ resource.ResourceWithModifyPlan     = &appConfigResource{}
 )
 
 type appConfigResource struct {
@@ -50,7 +51,7 @@ func (r *appConfigResource) Metadata(ctx context.Context, req resource.MetadataR
 
 func (r *appConfigResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Sets one app config value — the `occ config:app:set` equivalent — e.g. core's sharing policies (shareapi_*). Destroying it deletes the value, which restores the app's default. " +
+		Description: "Sets one app config value — the `occ config:app:set` equivalent — e.g. core's sharing policies (shareapi_*). Destroying it deletes the value, which restores the app's default. Creating it over a value that is already set takes that value over, with a warning at plan time: destroying the resource then restores the app's default, NOT the previous value. " +
 			"Nextcloud doesn't validate app ids or keys: a typo is stored silently and does nothing. Values are not treated as sensitive. Requires an administrator account.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -117,6 +118,31 @@ func (r *appConfigResource) Configure(ctx context.Context, req resource.Configur
 	if c != nil {
 		r.client = c
 	}
+}
+
+// ModifyPlan warns when a create would take over a value set outside
+// Terraform: it is overwritten, and a later destroy restores the app's
+// default rather than that value.
+func (r *appConfigResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	// r.client is nil while the provider's configuration isn't known yet.
+	if !req.State.Raw.IsNull() || req.Plan.Raw.IsNull() || r.client == nil {
+		return
+	}
+	var plan appConfigModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() || plan.AppID.IsUnknown() || plan.Key.IsUnknown() {
+		return
+	}
+	app, key := plan.AppID.ValueString(), plan.Key.ValueString()
+	current, err := r.client.GetAppConfigValue(ctx, app, key)
+	// Only a courtesy check: a real problem surfaces on apply.
+	if err != nil || current == "" {
+		return
+	}
+	// The value itself isn't shown: it may be a secret.
+	resp.Diagnostics.AddAttributeWarning(path.Root("key"), "App config value already set",
+		fmt.Sprintf("%[1]s already has a value in Nextcloud. Applying overwrites it, and destroying this resource later restores the app's default, not the current value. To review the current value first, import it: terraform import <address> %[1]s",
+			appConfigID(app, key)))
 }
 
 func appConfigID(app, key string) string { return app + "/" + key }

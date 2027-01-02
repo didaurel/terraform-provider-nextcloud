@@ -31,6 +31,7 @@ var (
 	_ resource.Resource                = &userOIDCProviderResource{}
 	_ resource.ResourceWithConfigure   = &userOIDCProviderResource{}
 	_ resource.ResourceWithImportState = &userOIDCProviderResource{}
+	_ resource.ResourceWithModifyPlan  = &userOIDCProviderResource{}
 )
 
 const defaultOIDCScope = "openid email profile"
@@ -53,7 +54,7 @@ type oidcSetting struct {
 
 var oidcSettings = []oidcSetting{
 	// Attribute mappings (claim names).
-	{attr: "mapping_uid", key: "mappingUid", desc: "Claim used as the user id (e.g. \"preferred_username\"). Empty = the sub claim."},
+	{attr: "mapping_uid", key: "mappingUid", desc: "Claim used as the user id (e.g. \"preferred_username\"). Empty = the sub claim. Changing it once users have logged in gives them new, empty accounts (see the plan-time warning)."},
 	{attr: "mapping_display_name", key: "mappingDisplayName", desc: "Claim used as the display name."},
 	{attr: "mapping_email", key: "mappingEmail", desc: "Claim used as the email address."},
 	{attr: "mapping_quota", key: "mappingQuota", desc: "Claim used as the storage quota."},
@@ -201,6 +202,70 @@ func (r *userOIDCProviderResource) Configure(ctx context.Context, req resource.C
 	resp.Diagnostics.Append(diags...)
 	if c != nil {
 		r.client = c
+	}
+}
+
+// ModifyPlan warns when a change affects which Nextcloud account a login
+// reaches. Read in user_oidc 8.13.0 (UserMapper::getOrCreate and
+// LocalIdService::getId): an account is first looked up by provider and
+// mapping_uid claim VALUE, and only when that fails by the id derived from
+// unique_uid / provider_based_id. So a new claim loses existing accounts,
+// while the other two only change the ids of accounts not seen before.
+func (r *userOIDCProviderResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var before, after oidcIdentity
+	resp.Diagnostics.Append(before.read(ctx, req.State)...)
+	resp.Diagnostics.Append(after.read(ctx, req.Plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if !after.claim.IsUnknown() && before.claimName() != after.claimName() {
+		resp.Diagnostics.AddAttributeWarning(path.Root("mapping_uid"), "User identity claim change",
+			fmt.Sprintf("Users will be identified by the %q claim instead of %q. Anyone whose two claims differ gets a new, empty account at their next login, or reaches another user's account if its id matches. Their current account and files are kept, but they no longer log in to it.",
+				after.claimName(), before.claimName()))
+	}
+	if after.uniqueUID.IsUnknown() || after.providerBasedID.IsUnknown() {
+		return
+	}
+	if before.idForm() != after.idForm() {
+		resp.Diagnostics.AddAttributeWarning(path.Root("unique_uid"), "User id format change",
+			fmt.Sprintf("Ids of new users will be %s instead of %s. user_oidc 8.13 keeps the accounts it already knows; older versions, and accounts that have not logged in since user_oidc started recording their claim, get a new, empty account instead.",
+				after.idForm(), before.idForm()))
+	}
+}
+
+// oidcIdentity holds the settings that decide a user's account.
+type oidcIdentity struct {
+	claim                      types.String
+	uniqueUID, providerBasedID types.Bool
+}
+
+func (i *oidcIdentity) read(ctx context.Context, src attrReader) diag.Diagnostics {
+	var diags diag.Diagnostics
+	diags.Append(src.GetAttribute(ctx, path.Root("mapping_uid"), &i.claim)...)
+	diags.Append(src.GetAttribute(ctx, path.Root("unique_uid"), &i.uniqueUID)...)
+	diags.Append(src.GetAttribute(ctx, path.Root("provider_based_id"), &i.providerBasedID)...)
+	return diags
+}
+
+func (i oidcIdentity) claimName() string {
+	if c := i.claim.ValueString(); c != "" {
+		return c
+	}
+	return "sub"
+}
+
+// idForm describes the derived id; unique_uid wins over provider_based_id.
+func (i oidcIdentity) idForm() string {
+	switch {
+	case i.uniqueUID.ValueBool():
+		return "a hash"
+	case i.providerBasedID.ValueBool():
+		return "the claim prefixed with the provider's identifier"
+	default:
+		return "the claim value as-is"
 	}
 }
 

@@ -96,7 +96,7 @@ variable "oidc_client_secret" {
 - `mapping_role` (String) Claim used as the role. Defaults to "" (unset).
 - `mapping_street_address` (String) Claim used as the street address. Defaults to "" (unset).
 - `mapping_twitter` (String) Claim used as the Twitter handle. Defaults to "" (unset).
-- `mapping_uid` (String) Claim used as the user id (e.g. "preferred_username"). Empty = the sub claim. Defaults to "" (unset).
+- `mapping_uid` (String) Claim used as the user id (e.g. "preferred_username"). Empty = the sub claim. Changing it once users have logged in gives them new, empty accounts (see the plan-time warning). Defaults to "" (unset).
 - `mapping_website` (String) Claim used as the website. Defaults to "" (unset).
 - `post_logout_uri` (String) URI the identity provider redirects to after logout.
 - `provider_based_id` (Boolean) Derive the user id from the provider as well. Defaults to false.
