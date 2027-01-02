@@ -3,12 +3,12 @@
 page_title: "nextcloud_app_config Resource - nextcloud"
 subcategory: ""
 description: |-
-  Sets one app config value — the occ config:app:set equivalent — e.g. core's sharing policies (shareapi_*). Destroying it deletes the value, which restores the app's default. Nextcloud doesn't validate app ids or keys: a typo is stored silently and does nothing. Values are not treated as sensitive. Requires an administrator account.
+  Sets one app config value — the occ config:app:set equivalent — e.g. core's sharing policies (shareapi_*). Destroying it deletes the value, which restores the app's default. Creating it over a value that is already set takes that value over, with a warning at plan time: destroying the resource then restores the app's default, NOT the previous value. Nextcloud doesn't validate app ids or keys: a typo is stored silently and does nothing. Values are not treated as sensitive. Requires an administrator account.
 ---
 
 # nextcloud_app_config (Resource)
 
-Sets one app config value — the `occ config:app:set` equivalent — e.g. core's sharing policies (shareapi_*). Destroying it deletes the value, which restores the app's default. Nextcloud doesn't validate app ids or keys: a typo is stored silently and does nothing. Values are not treated as sensitive. Requires an administrator account.
+Sets one app config value — the `occ config:app:set` equivalent — e.g. core's sharing policies (shareapi_*). Destroying it deletes the value, which restores the app's default. Creating it over a value that is already set takes that value over, with a warning at plan time: destroying the resource then restores the app's default, NOT the previous value. Nextcloud doesn't validate app ids or keys: a typo is stored silently and does nothing. Values are not treated as sensitive. Requires an administrator account.
 
 ## Example Usage
 

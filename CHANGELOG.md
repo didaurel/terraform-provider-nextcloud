@@ -7,6 +7,11 @@ UPGRADE NOTES:
 * `nextcloud_share`: `password_wo` now requires `password_wo_version`, and a user or group share's `permissions` must include 1 (read)
 * `nextcloud_external_storage`: `s3.secret_key_wo` now requires `s3.secret_key_wo_version`, and `s3.sse_c_key_wo` requires `s3.sse_c_key_wo_version`. If one was missing, set it to 1: the secret is simply sent again
 
+ENHANCEMENTS:
+
+* `nextcloud_app_config`: plan-time warning when creating the resource would take over a value already set in Nextcloud
+* `nextcloud_user_oidc_provider`: plan-time warning when changing `mapping_uid`, `unique_uid` or `provider_based_id` affects which account users log in to
+
 BUG FIXES:
 
 * `nextcloud_group`, `nextcloud_group_membership`: a group id containing `+`, `/` or `%` now reaches the right group. Destroying or renaming `R+D` used to act on the group `R D` instead; deleting `a/b` failed, and memberships of such groups were re-created on every plan
